@@ -1,0 +1,9 @@
+# build output
+bin/
+# test artifacts
+*.test
+*.out
+coverage.*
+# editor and OS clutter
+.vscode/
+.DS_Store
