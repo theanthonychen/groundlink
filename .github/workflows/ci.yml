@@ -19,3 +19,18 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           version: latest
+
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Lint protos
+        run: go tool -modfile=tools/buf.mod buf lint
+      - name: Check gen/ matches proto/
+        run: make proto-check
+      - name: Check for breaking API changes
+        if: github.event_name == 'pull_request'
+        run: go tool -modfile=tools/buf.mod buf breaking --against "https://github.com/${{ github.repository }}.git#branch=main"

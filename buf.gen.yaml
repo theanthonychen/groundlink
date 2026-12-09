@@ -5,9 +5,10 @@ managed:
     - file_option: go_package_prefix
       value: github.com/theanthonychen/groundlink/gen
 plugins:
-  - local: protoc-gen-go
+  # Plugins run through `go tool`, so their versions come from tools/protoc.mod.
+  - local: ["go", "tool", "-modfile=tools/protoc.mod", "protoc-gen-go"]
     out: gen
     opt: paths=source_relative
-  - local: protoc-gen-go-grpc
+  - local: ["go", "tool", "-modfile=tools/protoc.mod", "protoc-gen-go-grpc"]
     out: gen
     opt: paths=source_relative

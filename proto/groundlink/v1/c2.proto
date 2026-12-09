@@ -1,0 +1,198 @@
+syntax = "proto3";
+
+package groundlink.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// GroundC2Service is the operator-facing API of c2d. Operators never talk to
+// the spacecraft directly: they queue commands here, and c2d sends them when
+// the satellite is in view of the ground station.
+service GroundC2Service {
+  // ListPasses predicts when a satellite will be in view of a ground station.
+  rpc ListPasses(ListPassesRequest) returns (ListPassesResponse);
+
+  // GetSatelliteState reports where a satellite is now and whether the link is up.
+  rpc GetSatelliteState(GetSatelliteStateRequest) returns (GetSatelliteStateResponse);
+
+  // EnqueueCommand queues a command and returns at once with status PENDING.
+  // It never waits for the link.
+  rpc EnqueueCommand(EnqueueCommandRequest) returns (EnqueueCommandResponse);
+
+  // ListCommands returns command history, optionally filtered by status.
+  rpc ListCommands(ListCommandsRequest) returns (ListCommandsResponse);
+
+  // StreamTelemetry streams decoded telemetry until the client disconnects.
+  rpc StreamTelemetry(StreamTelemetryRequest) returns (stream StreamTelemetryResponse);
+}
+
+// ---- Shared types -----------------------------------------------------------
+
+// CommandStatus is the command lifecycle described in docs/design.md.
+enum CommandStatus {
+  COMMAND_STATUS_UNSPECIFIED = 0;
+  // Accepted and waiting in the queue for the next pass.
+  COMMAND_STATUS_PENDING = 1;
+  // Sent as a TC packet during a pass; waiting for the spacecraft's ack.
+  COMMAND_STATUS_SENT = 2;
+  // The spacecraft acknowledged it.
+  COMMAND_STATUS_ACKED = 3;
+  // Rejected by the spacecraft, or no ack before loss of signal.
+  COMMAND_STATUS_FAILED = 4;
+}
+
+enum SpacecraftMode {
+  SPACECRAFT_MODE_UNSPECIFIED = 0;
+  SPACECRAFT_MODE_SAFE = 1;
+  SPACECRAFT_MODE_NOMINAL = 2;
+  SPACECRAFT_MODE_PAYLOAD = 3;
+}
+
+// Command bodies. Each kind maps to one opcode on the space link.
+message Noop {}
+
+message Ping {}
+
+message SetMode {
+  SpacecraftMode mode = 1;
+}
+
+// CommandBody holds exactly one kind of command.
+message CommandBody {
+  oneof kind {
+    Noop noop = 1;
+    Ping ping = 2;
+    SetMode set_mode = 3;
+  }
+}
+
+message Command {
+  string id = 1;
+  string satellite_id = 2;
+  CommandBody body = 3;
+  CommandStatus status = 4;
+  // Set only when status is FAILED.
+  string failure_reason = 5;
+  google.protobuf.Timestamp enqueued_at = 6;
+  google.protobuf.Timestamp sent_at = 7;
+  google.protobuf.Timestamp acked_at = 8;
+  // CCSDS packet sequence count used on the uplink; matches the ack.
+  uint32 sequence_count = 9;
+}
+
+message Pass {
+  string satellite_id = 1;
+  string station_id = 2;
+  // Acquisition of signal: elevation rises above the station's mask.
+  google.protobuf.Timestamp aos = 3;
+  // Loss of signal: elevation drops below the mask.
+  google.protobuf.Timestamp los = 4;
+  google.protobuf.Timestamp max_elevation_time = 5;
+  double max_elevation_deg = 6;
+}
+
+message GeodeticPosition {
+  double latitude_deg = 1;
+  double longitude_deg = 2;
+  double altitude_km = 3;
+}
+
+// Position in the Earth-centred, Earth-fixed frame.
+message EcefPosition {
+  double x_km = 1;
+  double y_km = 2;
+  double z_km = 3;
+}
+
+// Direction and distance from the ground station to the satellite.
+message LookAngles {
+  double azimuth_deg = 1;
+  double elevation_deg = 2;
+  double range_km = 3;
+}
+
+message SatelliteState {
+  string satellite_id = 1;
+  google.protobuf.Timestamp time = 2;
+  GeodeticPosition geodetic = 3;
+  EcefPosition ecef = 4;
+  LookAngles look_angles = 5;
+  bool link_up = 6;
+}
+
+message Housekeeping {
+  SpacecraftMode mode = 1;
+  uint32 battery_percent = 2;
+  double temperature_c = 3;
+  uint32 commands_accepted = 4;
+  uint32 last_command_sequence_count = 5;
+}
+
+message CommandAck {
+  uint32 sequence_count = 1;
+  bool accepted = 2;
+  // Why the spacecraft rejected the command, when accepted is false.
+  string reason = 3;
+}
+
+// Telemetry is one decoded TM packet.
+message Telemetry {
+  string satellite_id = 1;
+  google.protobuf.Timestamp received_at = 2;
+  uint32 apid = 3;
+  uint32 sequence_count = 4;
+  oneof payload {
+    Housekeeping housekeeping = 5;
+    CommandAck command_ack = 6;
+  }
+}
+
+// ---- Requests and responses -------------------------------------------------
+
+message ListPassesRequest {
+  string satellite_id = 1;
+  string station_id = 2;
+  google.protobuf.Timestamp start_time = 3;
+  google.protobuf.Timestamp end_time = 4;
+}
+
+message ListPassesResponse {
+  repeated Pass passes = 1;
+}
+
+message GetSatelliteStateRequest {
+  string satellite_id = 1;
+  string station_id = 2;
+}
+
+message GetSatelliteStateResponse {
+  SatelliteState state = 1;
+}
+
+message EnqueueCommandRequest {
+  string satellite_id = 1;
+  CommandBody body = 2;
+}
+
+message EnqueueCommandResponse {
+  Command command = 1;
+}
+
+message ListCommandsRequest {
+  string satellite_id = 1;
+  // Empty means all statuses.
+  repeated CommandStatus statuses = 2;
+}
+
+message ListCommandsResponse {
+  repeated Command commands = 1;
+}
+
+message StreamTelemetryRequest {
+  string satellite_id = 1;
+  // Empty means all APIDs.
+  repeated uint32 apids = 2;
+}
+
+message StreamTelemetryResponse {
+  Telemetry telemetry = 1;
+}

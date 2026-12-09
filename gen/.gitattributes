@@ -1,0 +1,2 @@
+# Mark generated code so GitHub collapses it in diffs and leaves it out of language stats.
+gen/** linguist-generated=true
